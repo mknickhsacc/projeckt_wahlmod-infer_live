@@ -15,7 +15,12 @@
 ///home/as/tools/esp-idf/v6.0.1/esp-idf/export.sh
 
 //https://www.foresthub.ai/resources/guides/how-to-run-tensorflow-lite-on-esp32
+
+extern "C" {
+#include <http/http.h>
 #include "nvs/nvs.h"
+}
+
 #include "tensorflow/lite/micro/micro_interpreter.h"
 #include "tensorflow/lite/micro/micro_mutable_op_resolver.h"
 #include "tensorflow/lite/schema/schema_generated.h"
@@ -31,7 +36,7 @@ void measure_stop(const char* msg, uint64_t time) {
     printf("%s %llu\n", msg, (esp_timer_get_time() - time) / 1000);
 }
 
-extern "C" void app_main(void) {
+extern "C" [[noreturn]] void app_main(void) {
 
 
     ESP_ERROR_CHECK(nvs_flash_init());
@@ -41,7 +46,13 @@ extern "C" void app_main(void) {
     ESP_ERROR_CHECK(mel_spectrogram_init());
 
     init_wifi();
+
+    start_webserver();
+
     mic_t* mic = mic_init();
+    mic->segment_finished_callback = set_aud_buf;
+
+    mic_start_recording(mic);
 
     int num_frames = mel_spectrogram_num_frames(M_SINGLE_BUF_SIZE);
     float* mel_buf = (float*) malloc(sizeof(float) * num_frames * MEL_NUM_FILTERS);
@@ -66,20 +77,17 @@ extern "C" void app_main(void) {
     tflite::MicroInterpreter interpreter(model, resolver, tensor_arena, kTensorArenaSize);
     if(interpreter.AllocateTensors() != kTfLiteOk) {
         ESP_LOGE(TAG, "Can't allocate tensors, kTensorArenaSize to small %d", kTensorArenaSize);
-        return;
     }
 
     TfLiteTensor* input = interpreter.input(0);
     printf("Input type: %d, bytes: %zu\n", input->type, input->bytes);
     if (input->type != kTfLiteFloat32) {
         ESP_LOGE(TAG, "Input is not float32, type: %d", input->type);
-        return;
     }
 
 
     if (model->version() != TFLITE_SCHEMA_VERSION) {
         ESP_LOGE(TAG, "schema mismatch");
-        return;
     }
 
 
@@ -90,6 +98,7 @@ extern "C" void app_main(void) {
     printf("Press enter\n");
     while(true) {
         int c = getchar();
+        /*
         if (c != EOF) {
             if(c == '\n' || c == '\r') {
                 printf("Starting recording\n");
@@ -125,6 +134,7 @@ extern "C" void app_main(void) {
 
             }
         }
+        */
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 }

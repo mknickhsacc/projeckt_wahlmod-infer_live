@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Audio Recorder</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            margin: 20px;
+        }
+
+        button {
+            font-size: 20px;
+            padding: 10px 20px;
+        }
+
+        #status {
+            margin-top: 15px;
+            white-space: pre;
+        }
+    </style>
+</head>
+
+<body>
+
+<button id="recordButton">Start</button>
+<div id="status"></div>
+
+<script>
+    "use strict";
+
+    const button = document.getElementById("recordButton");
+    const statusText = document.getElementById("status");
+
+    let recording = false;
+    let polling = false;
+
+    button.onclick = function () {
+        if (recording) {
+            stopRecording();
+        } else {
+            startRecording();
+        }
+    };
+
+    function setStatus(text) {
+        statusText.textContent = text;
+    }
+
+    function startRecording() {
+        button.disabled = true;
+        setStatus("Starting...");
+
+        fetch("/start")
+            .then(function(response) {
+                if (!response.ok) {
+                    throw new Error("Start failed: " + response.status);
+                }
+
+                recording = true;
+                button.textContent = "Stop";
+                button.disabled = false;
+                setStatus("Recording...");
+            })
+            .catch(function(error) {
+                setStatus(error.message);
+                button.disabled = false;
+            });
+    }
+
+    function stopRecording() {
+        button.disabled = true;
+        setStatus("Stopping...");
+
+        fetch("/stop")
+            .then(function(response) {
+                if (!response.ok) {
+                    throw new Error("Stop failed: " + response.status);
+                }
+
+                recording = false;
+                button.textContent = "Start";
+                setStatus("Processing...");
+
+                waitUntilReady();
+            })
+            .catch(function(error) {
+                setStatus(error.message);
+                button.disabled = false;
+            });
+    }
+
+    function waitUntilReady() {
+        if (polling) {
+            return;
+        }
+
+        polling = true;
+
+        checkStatus();
+    }
+
+    function checkStatus() {
+        fetch("/status", { cache: "no-store" })
+            .then(function(response) {
+                if (!response.ok) {
+                    throw new Error("Status failed: " + response.status);
+                }
+
+                return response.json();
+            })
+            .then(function(data) {
+                if (data.is_ready_to_download) {
+                    polling = false;
+                    downloadFiles(data);
+                    return;
+                }
+
+                setStatus(
+                    "Processing...\n" +
+                    "Frames: " + data.frames + "\n" +
+                    "Filters: " + data.filters
+                );
+
+                setTimeout(checkStatus, 500);
+            })
+            .catch(function(error) {
+                polling = false;
+                setStatus(error.message);
+                button.disabled = false;
+            });
+    }
+
+    function downloadFiles(data) {
+        setStatus(
+            "Ready\n" +
+            "Frames: " + data.frames + "\n" +
+            "Filters: " + data.filters + "\n" +
+            "Downloading..."
+        );
+
+        /*
+         * The download attribute supplies the suggested filename.
+         * For example: 171_40
+         */
+        const melFilename = data.frames + "_" + data.filters;
+
+        download("/aud_buf", "audio");
+        download("/mel_buf", melFilename);
+
+        setStatus(
+            "Download started\n" +
+            "Frames: " + data.frames + "\n" +
+            "Filters: " + data.filters
+        );
+
+        button.disabled = false;
+    }
+
+    function download(url, filename) {
+        const link = document.createElement("a");
+
+        link.href = url;
+        link.download = filename;
+
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }
+</script>
+
+</body>
+</html>
