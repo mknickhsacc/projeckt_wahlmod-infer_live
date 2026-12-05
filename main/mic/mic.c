@@ -6,6 +6,7 @@
 
 #include <esp_err.h>
 #include <esp_log.h>
+#include <esp_wifi.h>
 #include <stddef.h>
 #include <driver/i2s_common.h>
 #include <driver/i2s_std.h>
@@ -36,15 +37,6 @@ mic_t* mic_init() {
             ESP_LOGE(TAG, "Can't alloc mic->aud_buf[%d]", c);
         else
             memset(mic->aud_buf[c], 0, M_SINGLE_BUF_SIZE);
-    }
-
-    //Allocate two callback buffers
-    //They will return M_NUMBER_OF_SEGMENTS_IN_CALLBACK in one buffer to a callback func
-    //One buffer gets written, one gets returned
-    for(uint8_t c = 0; c<2; c++) {
-        mic->callback_aud_buf[c] = malloc(M_SINGLE_BUF_SIZE * M_NUMBER_OF_SEGMENTS_IN_CALLBACK);
-        if(!mic->callback_aud_buf[c])
-            ESP_LOGE(TAG, "Can't alloc mic->segment_finished_callback_aud_buf[%hhu]", c);
     }
 
     //Init the i2s connection
@@ -133,11 +125,11 @@ static void i2s_read_task(void *args) {
 
     //First one sec of audio data gets read into this buffer, than it gets copied to the "real" mic_t.aud_buf audio buffers
     char* buf = malloc(M_TMP_BUF_SIZE);
+    if(!buf)
+        ESP_LOGE(TAG, "Can't alloc tmp audio buf");
 
     //We're recording in segments mic->aud_buf[aud_buf_segment_pos], M_TIME_SEC each segment, up to M_NUMBER_OF_RECORDING_SEGMENTS
     int aud_buf_segment_pos = 0;
-    //We're later copying 2 of these segments in one of two audio callback bufs
-    int callback_aud_buf_pos = 0;
 
     while (1) {
 
@@ -191,28 +183,11 @@ static void i2s_read_task(void *args) {
 
                 //If there is a callback set to receive the recorded audio
                 if(mic->segment_finished_callback) {
-                    //Get the index of the audio buf/segment of the one before the current
-                    const uint8_t first_aud_buf = !aud_buf_segment_pos ? M_NUMBER_OF_RECORDING_SEGMENTS - 1 : aud_buf_segment_pos - 1;
-                    //Copy the first audio buf to the first part of or selected callback buf
-                    memcpy(
-                        mic->callback_aud_buf[callback_aud_buf_pos],
-                        mic->aud_buf[first_aud_buf],
-                        M_SINGLE_BUF_SIZE
-                    );
-                    //Copy the current audio buf/segment to the second half of or callback buf
-                    memcpy(
-                        mic->callback_aud_buf[callback_aud_buf_pos] + M_SINGLE_BUF_SIZE,
-                        current_audio_buf,
-                        M_SINGLE_BUF_SIZE
-                    );
-
                     //Run the callback
-                    mic->segment_finished_callback(mic->callback_aud_buf[callback_aud_buf_pos]);
-                    //Switch the callback buf we're writing to
-                    callback_aud_buf_pos = callback_aud_buf_pos ? 0 : 1;
+                    mic->segment_finished_callback(mic, aud_buf_segment_pos);
                 }
                 //Next recording will be to the next audio segment
-                (*current_audio_buf_size) = 0;
+                *current_audio_buf_size = 0;
                 aud_buf_segment_pos = (aud_buf_segment_pos + 1) % M_NUMBER_OF_RECORDING_SEGMENTS;
 
             }

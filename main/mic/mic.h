@@ -21,8 +21,6 @@
 #define M_SAMPLE_SIZE (I2S_DATA_BIT_WIDTH_24BIT / 8)
 //Number of main audio bufs of size M_SINGLE_BUF_SIZE and time M_TIME_SEC
 #define M_NUMBER_OF_RECORDING_SEGMENTS 4
-//One callback buffer will hold multiple segments
-#define M_NUMBER_OF_SEGMENTS_IN_CALLBACK 2
 //The size of one audio buffer in seconds
 #define M_TIME_SEC 1
 //The size of one audio buffer
@@ -33,7 +31,9 @@
 //So sample rate * sample size * 2 channel = 1s of audio
 #define M_TMP_BUF_SIZE (M_SAMPLE_RATE * M_SAMPLE_SIZE * 2 /*Channels*/ * M_TIME_SEC /*Seconds*/)
 
-typedef struct {
+typedef struct mic_t mic_t;
+
+struct mic_t {
     uint8_t* aud_buf[M_NUMBER_OF_RECORDING_SEGMENTS];
     atomic_size_t aud_buf_size[M_NUMBER_OF_RECORDING_SEGMENTS];
     //I2S connection to the mic
@@ -43,9 +43,8 @@ typedef struct {
     atomic_bool i2s_task_currently_resting;
     //i2s_read_task is currently recording audio
     atomic_bool i2s_task_currently_recording;
-    void (*segment_finished_callback)(uint8_t* buf);
-    uint8_t* callback_aud_buf[2];
-} mic_t;
+    void (*segment_finished_callback)(const mic_t*, uint8_t buf_num);
+};
 
 /**
  * When mic_stop_recording is called this returns the recorded audio buf + its size

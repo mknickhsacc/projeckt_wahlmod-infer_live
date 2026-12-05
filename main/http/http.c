@@ -24,8 +24,32 @@ static const char *TAG = "http";
 
 _Atomic(uint8_t*) current_aud_buf = nullptr;
 
-void set_aud_buf(uint8_t* buf) {
-    current_aud_buf = buf;
+void set_aud_buf(const mic_t* mic, const uint8_t buf_num) {
+    static auto first_run = true;
+    if(first_run) {
+        first_run = false;
+        return;
+    }
+
+    if(!current_aud_buf)
+        current_aud_buf = malloc(M_SINGLE_BUF_SIZE * 2);
+    if(!current_aud_buf) {
+        ESP_LOGE(TAG, "Can't alloc current_aud_buf");
+        return;
+    }
+
+    const uint8_t first_buf_num = buf_num ? buf_num -1 : M_NUMBER_OF_RECORDING_SEGMENTS-1;
+
+    memcpy(
+        current_aud_buf,
+        mic->aud_buf[first_buf_num],
+        M_SINGLE_BUF_SIZE
+    );
+    memcpy(
+        current_aud_buf + M_SINGLE_BUF_SIZE,
+        mic->aud_buf[buf_num],
+        M_SINGLE_BUF_SIZE
+    );
 }
 
 ///File holding the html document served on /
@@ -43,7 +67,7 @@ static esp_err_t get_aud_buf_handler(httpd_req_t *req) {
     char* my_buf = (char*) current_aud_buf;
 
     //The audio buf is downloaded in parts, 1s each
-    size_t remaining_size = M_SINGLE_BUF_SIZE * M_NUMBER_OF_SEGMENTS_IN_CALLBACK;
+    size_t remaining_size = M_SINGLE_BUF_SIZE * 2;
     //Iterate as long as there is some remaining size to download
     for (uint16_t c = 0; remaining_size>0; c++) {
         //On each iteration the user downloads one chunk (sample rate * sample size = 1s of audio data)
